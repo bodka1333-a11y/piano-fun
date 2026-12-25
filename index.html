@@ -350,9 +350,11 @@ const hidePraise = () => $('praise').classList.remove('show');
 
 /* ============ Audio: kontext, syntezátor, ukázka ============ */
 let ctx, analyser, boost, hp, mixNode, micGain, micStream, micOn = false, audioReady = false;
+// iOS: 'play-and-record' = zvuk i v tichém režimu a zároveň povolený záznam z mikrofonu
+function setAudioSession() { if ('audioSession' in navigator) { try { navigator.audioSession.type = 'play-and-record'; } catch {} } }
 function ensureAudio() {
   if (ctx) return;
-  if ('audioSession' in navigator) { try { navigator.audioSession.type = 'playback'; } catch {} }   // iOS: zvuk i v tichém režimu
+  setAudioSession();
   ctx = new (window.AudioContext || window.webkitAudioContext)();
   analyser = ctx.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0;
   hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 150; hp.Q.value = 0.707; hp.connect(analyser);   // odfiltruje dunění
@@ -411,6 +413,7 @@ async function toggleMic() {
     micStream.getTracks().forEach(t => t.stop()); micOn = false; $('micBtn').textContent = '🎤 Zapnout'; $('micBtn').classList.add('primary'); $('micBtn').classList.remove('on'); return;
   }
   try {
+    setAudioSession();
     micStream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
     ctx.createMediaStreamSource(micStream).connect(micGain);
     micOn = true; $('micBtn').textContent = '🎤 Běží'; $('micBtn').classList.remove('primary'); $('micBtn').classList.add('on');
