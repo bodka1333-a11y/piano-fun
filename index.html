@@ -51,6 +51,10 @@ main>*{flex:none}
 .heard{box-shadow:inset 0 0 0 4px var(--bad)}
 .lbl{pointer-events:none}
 #heard{text-align:center;color:var(--muted);min-height:20px;font-size:14px;padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+#lyrics{text-align:center;font-size:clamp(16px,3.4vw,26px);line-height:1.3;min-height:1.3em;white-space:nowrap;overflow:hidden;color:var(--muted);padding:0 4px}
+#lyrics[hidden]{display:none}
+#lyrics .cur{color:#222;background:var(--accent);border-radius:6px;padding:0 4px;font-weight:800}
+#lyrics .past{opacity:.45}
 #rotate{margin-bottom:auto;display:none;text-align:center;color:var(--muted);font-size:13px;opacity:.8;padding:0 8px}
 @media (orientation:portrait){#rotate{display:block}#heard{margin-bottom:0}}
 @media (orientation:landscape) and (max-height:520px){
@@ -64,6 +68,7 @@ main>*{flex:none}
  main{gap:4px;padding-top:8px;padding-bottom:4px}
  #status{margin-top:0;font-size:16px;line-height:1.25;min-height:22px}
  #chips{min-height:46px}
+ #lyrics{font-size:15px}
  .chip{min-width:36px;height:36px;font-size:16px}
  #kbwrap{flex:1 1 auto;min-height:110px;max-height:360px;display:flex}
  #kb{height:auto;min-height:0;flex:1}
@@ -119,6 +124,7 @@ textarea{min-height:90px}
 </header>
 <main>
   <div id="status">Vyber písničku a zapni mikrofon</div>
+  <div id="lyrics" hidden></div>
   <div id="chips"></div>
   <div id="progress"><div></div></div>
   <div id="kbwrap"><div id="kb"></div></div>
@@ -143,6 +149,8 @@ textarea{min-height:90px}
   <div id="t-text" hidden>
     <textarea id="noteText" placeholder="C4 C4 D4 E4:2 G4 …"></textarea>
     <p class="hint">Noty oddělené mezerou: C4 D4 E4 F#4 Bb4 (H = B). Za dvojtečkou délka: <code>e</code> osmina, <code>q</code> čtvrťová (výchozí), <code>h</code> půlová, <code>dh</code> půlová s tečkou, <code>w</code> celá, nebo číslo v dobách (<code>G4:.5</code>). Pomlka: <code>r:q</code>. Tóny mimo C4–F6 se posunou o oktávu.</p></div>
+  <div class="row"><textarea id="lyricsText" style="min-height:50px" placeholder="Slabiky (volitelné): Ská- kal pes přes o- ves, …"></textarea></div>
+  <div class="hint">Slabiky po jedné na notu, oddělené mezerou. Pomlčka na konci = slovo pokračuje, <code>ze+le</code> = dvě slabiky na jedné notě, <code>_</code> = nota bez slabiky.</div>
   <div id="addMsg" class="hint"></div>
   <div class="row" style="justify-content:flex-end"><button id="saveSong" class="primary">Uložit</button><button id="cancelAdd">Zavřít</button></div>
   <div id="customList"></div>
@@ -220,6 +228,9 @@ function parseNotes(text) {
   }
   return {notes: out, errs};
 }
+// slabiky: jeden token na notu; „-“ na konci = slovo pokračuje, „+“ = víc slabik na jedné notě, „_“ = bez slabiky
+function parseLyrics(text) { return (text || '').split(/\s+/).filter(Boolean).map(t => t === '_' ? '' : t); }
+function lyricText(s) { return s.replace(/-$/, '').replace(/\+/g, '-'); }
 // posune melodii po oktávách do rozsahu C4–F6; vrací počet posunutých not
 function fitRange(notes) {
   let best = 0, bestN = -1;
@@ -239,12 +250,12 @@ function fitRange(notes) {
 }
 const BUILTIN = [
   ['Hodně štěstí zdraví', 'G4:.75 G4:.25 A4 G4 C5 B4:2 G4:.75 G4:.25 A4 G4 D5 C5:2 G4:.75 G4:.25 G5 E5 C5 B4 A4:2 F5:.75 F5:.25 E5 C5 D5 C5:2'],
-  ['Skákal pes', 'G4:q E4:e E4:e F4:q D4:e D4:e C4:q E4:e G4:e G4:h G4:q E4:e E4:e F4:q D4:e D4:e C4:q E4:e G4:e G4:h'],
+  ['Skákal pes', 'G4:q E4:e E4:e F4:q D4:e D4:e C4:q E4:e G4:e G4:h G4:q E4:e E4:e F4:q D4:e D4:e C4:q E4:e G4:e G4:h', 'Ská- kal pes přes o- ves, přes ze+le- nou lou+ku. Šel za ním my- sli- vec, pé+ro na klo+bou- ku.'],
   ['Ovčáci čtveráci', 'C4 E4 G4 G4:2 G4 E4 C4:2 D4 F4 A4 A4:2 A4 F4 D4:2 C4 E4 G4 C5:3'],
   ['Rolničky', 'E4 E4 E4:2 E4 E4 E4:2 E4 G4 C4 D4 E4:4 F4 F4 F4 F4 F4 E4 E4 E4 E4 D4 D4 E4 D4:2 G4:2'],
   ['Kočka leze dírou', 'C4 C4 E4 E4 G4 G4 G4:2 A4 A4 G4:2 F4 F4 E4 E4 D4 D4 C4:2'],
-  ['Vánoce na míru', 'B4:e B4:e B4:q r:e D5:e B4:e B4:e B4:q r:q A4:e A4:e A4:e A4:e A4:q D5:e C5:e B4:h B4:e B4:e B4:e B4:e B4:q D5:q C5:q B4:q A4:h G4:e A4:e B4:q B4:e A4:e G4:q G4:e A4:e B4:q D5:e C5:e B4:q A4:q G4:q G4:h']
-].map(([name, t], i) => ({id: 'b' + i, name, notes: parseNotes(t).notes}));
+  ['Vánoce na míru', 'E5:e E5:e E5:e D5:e E5:h C5:e C5:e C5:e C5:e G5:e G5:e F5:e E5:e D5:q E5:e D5:e E5:e D5:e E5:h C5:e C5:e C5:e C5:e G5:e G5:e F5:e E5:e D5:q D5:e E5:e F5:e E5:e D5:e C5:e B4:h D5:h C5:q B4:q G4:e G4:e G4:e E4:e G4:e B4:e C5:e D5:q D5:e C5:e B4:q B4:e B4:e B4:e A4:q B4:e C5:e D5:q D5:q D5:q A4:e G4:e G4:e G4:e A4:e B4:e C5:e D5:q G4:e G4:e G4:e E4:e G4:e B4:e C5:e D5:q C5:e B4:e A4:q A4:q A4:q B4:e C5:e A4:q G4:q F4:q E4:q C4:h', 'Po+sta- vím vo+du na čaj, u- li- ce ven- ku zní tak ti- še, je+pět a ve+čer už za+čal, jen pra- ská- ní oh- ně je sly- šet, ko- neč- ně za- se spo- lu. Vá- no- ce na mí- ru, jest- li si mů- žu ně- co přát, v ba- lí- cím pa- pí- ru Vá+no- ce na mí- ru...']
+].map(([name, t, l], i) => ({id: 'b' + i, name, notes: parseNotes(t).notes, lyrics: parseLyrics(l)}));
 let custom = JSON.parse(localStorage.getItem('pf.songs') || '[]');
 const allSongs = () => BUILTIN.concat(custom);
 const saveCustom = () => localStorage.setItem('pf.songs', JSON.stringify(custom));
@@ -306,7 +317,19 @@ function chipHTML(n, cls) {
   const bg = S.mode === 'col' ? keyColor(n.m) : '#e8eaff';
   return `<div class="chip ${cls}" style="background:${bg}">${S.mode === 'num' ? keyLabel(k) : (k.white ? '' : '♯')}</div>`;
 }
+function renderLyrics() {
+  const el = $('lyrics'), L = song.lyrics;
+  if (!L || !L.some(Boolean)) { el.hidden = true; return; }
+  el.hidden = false; el.textContent = '';
+  for (let i = Math.max(0, pos - 3); i < Math.min(song.notes.length, pos + 9); i++) {
+    const s = L[i]; if (!s) continue;           // nota bez slabiky (a pomlky) se přeskočí
+    const sp = document.createElement('span');
+    sp.className = i === pos ? 'cur' : i < pos ? 'past' : ''; sp.textContent = lyricText(s);
+    el.appendChild(sp); if (!s.endsWith('-')) el.appendChild(document.createTextNode(' '));
+  }
+}
 function renderChips() {
+  renderLyrics();
   const el = $('chips'); let h = '';
   for (let i = Math.max(0, pos - 2); i < Math.min(song.notes.length, pos + 8); i++)
     h += chipHTML(song.notes[i], i < pos ? 'done' : i === pos ? 'cur' : '');
@@ -569,9 +592,10 @@ $('recBtn').onclick = async () => {
 };
 $('recClear').onclick = () => { recNotes = []; lastRecT = 0; $('recList').textContent = 'Smazáno.'; };
 function addSong(name, notes, moved) {
+  const lyrics = parseLyrics($('lyricsText').value);
   const fit = fitRange(notes);
   if (!fit.notes.length) { $('addMsg').textContent = 'Žádné noty k uložení.'; return false; }
-  custom.push({id: 'c' + Date.now(), name: name || 'Moje písnička', notes: fit.notes}); saveCustom();
+  custom.push({id: 'c' + Date.now(), name: name || 'Moje písnička', notes: fit.notes, lyrics}); saveCustom();
   fillSongs(); renderCustomList();
   $('addMsg').textContent = `Uloženo: ${fit.notes.length} not` + (fit.moved ? `, ${fit.moved} posunuto do rozsahu C–F.` : '.');
   return true;
