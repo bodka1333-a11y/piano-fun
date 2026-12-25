@@ -142,7 +142,7 @@ textarea{min-height:90px}
     <div id="recList" class="hint">Zapni mikrofon, spusť nahrávání a zahraj melodii na pianu.</div></div>
   <div id="t-text" hidden>
     <textarea id="noteText" placeholder="C4 C4 D4 E4:2 G4 …"></textarea>
-    <p class="hint">Noty oddělené mezerou: C4 D4 E4 F#4 Bb4 (H = B). Za dvojtečkou délka v dobách, např. <code>E4:2</code> nebo <code>G4:.5</code>. Tóny mimo C4–F6 se posunou o oktávu.</p></div>
+    <p class="hint">Noty oddělené mezerou: C4 D4 E4 F#4 Bb4 (H = B). Za dvojtečkou délka: <code>e</code> osmina, <code>q</code> čtvrťová (výchozí), <code>h</code> půlová, <code>dh</code> půlová s tečkou, <code>w</code> celá, nebo číslo v dobách (<code>G4:.5</code>). Pomlka: <code>r:q</code>. Tóny mimo C4–F6 se posunou o oktávu.</p></div>
   <div id="addMsg" class="hint"></div>
   <div class="row" style="justify-content:flex-end"><button id="saveSong" class="primary">Uložit</button><button id="cancelAdd">Zavřít</button></div>
   <div id="customList"></div>
@@ -203,15 +203,20 @@ const effGain = () => S.gain * (S.lid ? 2 : 1);   // zavřený poklop: 2× zesí
 const applyGain = () => { if (boost) boost.gain.value = effGain(); };
 
 /* ============ Písničky ============ */
+const LEN = {e: .5, q: 1, h: 2, dh: 3, w: 4};   // osmina, čtvrťová, půlová, půlová s tečkou, celá (v dobách; q = 1 doba)
+const LENRE = '(?::(\\d*\\.?\\d+|dh|[ewqh]))?';
 function parseNotes(text) {
   const out = [], errs = [];
+  const len = s => s == null ? 1 : (s in LEN ? LEN[s] : parseFloat(s));
   for (const raw of text.split(/[\s,;|]+/).filter(Boolean)) {
-    const mt = raw.match(/^([A-Ha-h])([#b♯♭]?)(-?\d)(?::(\d*\.?\d+))?$/);
+    const rest = raw.match(new RegExp('^[rR]' + LENRE + '$'));
+    if (rest) { if (out.length) out[out.length - 1].p = (out[out.length - 1].p || 0) + len(rest[1]); continue; }   // pomlka = pauza za předchozí notou
+    const mt = raw.match(new RegExp('^([A-Ha-h])([#b♯♭]?)(-?\\d)' + LENRE + '$'));
     if (!mt) { errs.push(raw); continue; }
     let L = mt[1].toUpperCase(); if (L === 'H') L = 'B';
     const base = {C:0,D:2,E:4,F:5,G:7,A:9,B:11}[L];
     const acc = (mt[2] === '#' || mt[2] === '♯') ? 1 : mt[2] ? -1 : 0;
-    out.push({m: 12 * (+mt[3] + 1) + base + acc, d: mt[4] ? parseFloat(mt[4]) : 1});
+    out.push({m: 12 * (+mt[3] + 1) + base + acc, d: len(mt[4])});
   }
   return {notes: out, errs};
 }
@@ -228,17 +233,17 @@ function fitRange(notes) {
     while (m < LOW) m += 12;
     while (m > HIGH) m -= 12;
     if (m !== x.m) moved++;
-    return {m, d: x.d};
+    return x.p ? {m, d: x.d, p: x.p} : {m, d: x.d};
   });
   return {notes: res, moved};
 }
 const BUILTIN = [
   ['Hodně štěstí zdraví', 'G4:.75 G4:.25 A4 G4 C5 B4:2 G4:.75 G4:.25 A4 G4 D5 C5:2 G4:.75 G4:.25 G5 E5 C5 B4 A4:2 F5:.75 F5:.25 E5 C5 D5 C5:2'],
-  ['Skákal pes', 'G4:1 E4:.5 E4:.5 F4:1 D4:.5 D4:.5 C4:1 E4:.5 G4:.5 G4:2 G4:1 E4:.5 E4:.5 F4:1 D4:.5 D4:.5 C4:1 E4:.5 G4:.5 G4:2'],
+  ['Skákal pes', 'G4:q E4:e E4:e F4:q D4:e D4:e C4:q E4:e G4:e G4:h G4:q E4:e E4:e F4:q D4:e D4:e C4:q E4:e G4:e G4:h'],
   ['Ovčáci čtveráci', 'C4 E4 G4 G4:2 G4 E4 C4:2 D4 F4 A4 A4:2 A4 F4 D4:2 C4 E4 G4 C5:3'],
   ['Rolničky', 'E4 E4 E4:2 E4 E4 E4:2 E4 G4 C4 D4 E4:4 F4 F4 F4 F4 F4 E4 E4 E4 E4 D4 D4 E4 D4:2 G4:2'],
   ['Kočka leze dírou', 'C4 C4 E4 E4 G4 G4 G4:2 A4 A4 G4:2 F4 F4 E4 E4 D4 D4 C4:2'],
-  ['Vánoce na míru (1. část)', 'B4 B4 B4 D5 B4 B4 B4 A4 A4 A4 A4 A4 D5 C5 B4 B4 A4 B4 B4 B4 A4 G4 A4 G4 G4 D5 D5 D5 D5']
+  ['Vánoce na míru', 'B4:e B4:e B4:q r:e D5:e B4:e B4:e B4:q r:q A4:e A4:e A4:e A4:e A4:q D5:e C5:e B4:h B4:e B4:e B4:e B4:e B4:q D5:q C5:q B4:q A4:h G4:e A4:e B4:q B4:e A4:e G4:q G4:e A4:e B4:q D5:e C5:e B4:q A4:q G4:q G4:h']
 ].map(([name, t], i) => ({id: 'b' + i, name, notes: parseNotes(t).notes}));
 let custom = JSON.parse(localStorage.getItem('pf.songs') || '[]');
 const allSongs = () => BUILTIN.concat(custom);
@@ -389,7 +394,7 @@ function togglePreview() {
   song.notes.forEach((n, i) => {
     const dur = n.d * BEAT; synthNote(n.m, dur * 0.9, t);
     previewTimers.push(setTimeout(() => { if (!previewing) return; pos = i; renderChips(); setTarget(n.m); }, t * 1000));
-    t += dur;
+    t += dur + (n.p || 0) * BEAT;
   });
   previewTimers.push(setTimeout(stopPreview, t * 1000 + 300));
   status('🔊 Poslouchej ukázku…');
