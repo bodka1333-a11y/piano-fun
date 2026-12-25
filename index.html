@@ -42,7 +42,24 @@ main{flex:1;display:flex;flex-direction:column;justify-content:center;gap:10px;p
 .hit{box-shadow:0 0 0 4px var(--ok),0 0 30px 10px var(--ok)!important;z-index:4}
 .heard{box-shadow:inset 0 0 0 4px var(--bad)}
 .lbl{pointer-events:none}
-#heard{text-align:center;color:var(--muted);height:20px;font-size:14px}
+#heard{text-align:center;color:var(--muted);min-height:20px;font-size:14px;padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+#rotate{display:none;text-align:center;color:var(--muted);font-size:13px;opacity:.8;padding:0 8px}
+@media (orientation:portrait){#rotate{display:block}}
+@media (orientation:landscape) and (max-height:520px){
+ header{padding:4px 10px;gap:6px}
+ header h1{display:none}
+ button,select{padding:6px 10px;font-size:14px;border-radius:10px}
+ select{max-width:190px}
+ main{gap:4px;padding:4px 8px}
+ #status{font-size:16px;min-height:22px}
+ #chips{min-height:46px}
+ .chip{min-width:36px;height:36px;font-size:16px}
+ #kb{height:min(50vh,260px);min-height:110px}
+ #heard{min-height:16px;font-size:12px}
+}
+#kb.col .w:not(.target),#kb.col .b:not(.target){opacity:.4;filter:saturate(.6) brightness(.8)}
+#kb.col .target,#kb.col .hit{opacity:1;filter:none}
+#kb.col .target{box-shadow:0 0 0 5px #fff,0 0 36px 14px var(--accent);transform:scaleY(1.03);transform-origin:top}
 dialog{background:var(--panel);color:var(--ink);border:0;border-radius:18px;padding:18px;max-width:min(640px,94vw);width:100%}
 dialog::backdrop{background:#000a}
 dialog h2{margin:0 0 10px}
@@ -94,6 +111,7 @@ textarea{min-height:90px}
   <div id="progress"><div></div></div>
   <div id="kbwrap"><div id="kb"></div></div>
   <div id="heard"></div>
+  <div id="rotate">Pro lepší zobrazení otoč telefon na šířku</div>
 </main>
 
 <div id="praise"><div class="card">
@@ -125,6 +143,8 @@ textarea{min-height:90px}
   <div id="meter"><i></i><u></u></div>
   <div>Úroveň: <span id="dLevel">0</span> · práh: <span id="dThr">0</span></div>
   <h3>Nastavení</h3>
+  <div class="row"><div class="seg" role="group" aria-label="Profil poklopu"><button id="lidOpen">Poklop otevřený</button><button id="lidClosed">Poklop zavřený</button></div></div>
+  <label>Zesílení <input type="range" id="gain" min="1" max="10" step="0.5"><span id="gainV"></span></label>
   <label>Citlivost <input type="range" id="sens" min="0" max="100"><span id="sensV"></span></label>
   <label>Tolerance ladění ± <input type="range" id="tol" min="10" max="50"><span id="tolV"></span> ct</label>
   <label>Potvrzení tónu <input type="range" id="deb" min="60" max="200" step="5"><span id="debV"></span> ms</label>
@@ -160,10 +180,15 @@ const keyLabel = k => k.white ? String(k.idx + 1) : (k.idx + 1) + '♯';
 const $ = id => document.getElementById(id);
 
 /* ============ Nastavení ============ */
-const defaults = {sens: 50, tol: 35, deb: 110, clar: 88, ignOct: true, octOff: 12, mode: 'num'};
-const S = Object.assign({}, defaults, JSON.parse(localStorage.getItem('pf.settings') || '{}'));
+const defaults = {v: 2, sens: 50, tol: 35, deb: 75, clar: 72, gain: 1, lid: false, ignOct: true, octOff: 12, mode: 'num'};
+let saved = {}; try { saved = JSON.parse(localStorage.getItem('pf.settings') || '{}'); } catch {}
+if (saved.v !== 2) saved = {mode: saved.mode};      // starší uložené hodnoty (debounce 110 ms, jistota 88 %) zahodit
+const S = Object.assign({}, defaults, saved);
 const saveS = () => localStorage.setItem('pf.settings', JSON.stringify(S));
-const gateThr = () => 0.1 * Math.pow(10, -S.sens / 100 * 2);   // 0.1 .. 0.001
+const gateThr = () => 0.1 * Math.pow(10, -S.sens / 100 * 2) * (S.lid ? 0.5 : 1);   // 0.1 .. 0.001, zavřený poklop: poloviční práh
+const clarMin = () => (S.clar - (S.lid ? 6 : 0)) / 100;                              // zavřený poklop: o 6 % nižší jistota
+const effGain = () => S.gain * (S.lid ? 3 : 1);
+const applyGain = () => { if (boost) boost.gain.value = effGain(); };
 
 /* ============ Písničky ============ */
 function parseNotes(text) {
@@ -236,7 +261,7 @@ function paintKeys() {
   }
 }
 function setMode(m) {
-  S.mode = m; saveS();
+  S.mode = m; saveS(); kb.classList.toggle('col', m === 'col');
   $('modeNum').classList.toggle('sel', m === 'num'); $('modeCol').classList.toggle('sel', m === 'col');
   paintKeys(); renderChips();
 }
@@ -269,9 +294,10 @@ function renderChips() {
   el.innerHTML = h;
   $('progress').firstChild.style.width = (song.notes.length ? pos / song.notes.length * 100 : 0) + '%';
 }
+const idleMsg = () => `<b>${song.name}</b> – ` + (micOn || playing ? 'Hraj rozsvícenou klávesu' : 'stiskni „Začít hrát“.');
 function selectSong(id) {
   stopPreview(); playing = false; song = allSongs().find(s => s.id === id) || BUILTIN[0]; pos = 0; mistakes = 0;
-  setTarget(null); renderChips(); status(`<b>${song.name}</b> – ${song.notes.length} not. Stiskni „Začít hrát“.`);
+  setTarget(null); renderChips(); status(idleMsg());
   $('startBtn').textContent = '▶ Začít hrát';
 }
 function startPlay() {
@@ -308,12 +334,13 @@ function finish() {
 const hidePraise = () => $('praise').classList.remove('show');
 
 /* ============ Audio: kontext, syntezátor, ukázka ============ */
-let ctx, analyser, mixNode, micGain, micStream, micOn = false, audioReady = false;
+let ctx, analyser, boost, mixNode, micGain, micStream, micOn = false, audioReady = false;
 function ensureAudio() {
   if (ctx) return;
   ctx = new (window.AudioContext || window.webkitAudioContext)();
   analyser = ctx.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0;
-  mixNode = ctx.createGain(); mixNode.connect(analyser);
+  boost = ctx.createGain(); boost.connect(analyser); applyGain();
+  mixNode = ctx.createGain(); mixNode.connect(boost);
   micGain = ctx.createGain(); micGain.connect(mixNode);
   audioReady = true; startDetector();
 }
@@ -352,7 +379,7 @@ function stopPreview() {
   previewing = false; previewTimers.forEach(clearTimeout); previewTimers = [];
   synthNodes.forEach(o => { try { o.stop(); } catch {} }); synthNodes = [];
   $('previewBtn').textContent = '🔊 Přehrát ukázku'; $('previewBtn').classList.remove('on');
-  pos = 0; setTarget(null); renderChips(); status(`<b>${song.name}</b> – stiskni „Začít hrát“.`);
+  pos = 0; setTarget(null); renderChips(); status(idleMsg());
 }
 
 /* ============ Mikrofon, wake lock ============ */
@@ -382,7 +409,7 @@ function pitchyReady(m) { PitchDetectorCls = m.PitchDetector; if (analyser) make
 function makeDetector() { if (PitchDetectorCls && analyser && !detector) detector = PitchDetectorCls.forFloat32Array(analyser.fftSize); }
 
 const buf = () => (buf.b ||= new Float32Array(2048));
-const st = {key: null, since: 0, lastSeen: 0, emittedKey: null, armed: true, minRms: 1, quietSince: 0, last: null};
+const st = {lastRej: 0, key: null, since: 0, lastSeen: 0, emittedKey: null, armed: true, minRms: 1, quietSince: 0, last: null};
 const logLines = [];
 function startDetector() { makeDetector(); setInterval(tick, 25); }
 function tick() {
@@ -391,16 +418,22 @@ function tick() {
   analyser.getFloatTimeDomainData(b);
   let s = 0; for (let i = 0; i < b.length; i++) s += b[i] * b[i];
   const rms = Math.sqrt(s / b.length), thr = gateThr();
-  let note = null, hz = 0, clar = 0, cents = 0;
+  let note = null, hz = 0, clar = 0, cents = 0, why = '';
   if (rms >= thr) {
     [hz, clar] = detector.findPitch(b, ctx.sampleRate);
-    if (clar >= S.clar / 100 && hz > 90 && hz < 2200) {
+    if (clar < clarMin()) why = 'nízká jistota';
+    else if (!(hz > 90 && hz < 2200)) why = 'mimo rozsah Hz';
+    else {
       const mf = 69 + 12 * Math.log2(hz / 440), mr = Math.round(mf);
       cents = (mf - mr) * 100;
-      if (Math.abs(cents) <= S.tol) note = mr;
+      if (Math.abs(cents) <= S.tol) note = mr; else why = 'mimo ladění';
     }
   }
   diagUpdate(rms, thr, hz, clar, cents, note, now);
+  if (rms >= thr && note == null && hz > 20 && now - st.lastRej > 250) {
+    st.lastRej = now;
+    addLog(`✗ ${hz.toFixed(0)} Hz ≈ ${noteName(Math.round(69 + 12 * Math.log2(hz / 440)))} · úroveň ${rms.toFixed(3)} · jistota ${(clar * 100).toFixed(0)} % – ${why}`);
+  }
   // re-arm: ticho nebo nový úder (skok hlasitosti)
   if (rms < thr) { if (!st.quietSince) st.quietSince = now; if (now - st.quietSince > 80) st.armed = true; } else st.quietSince = 0;
   st.minRms = Math.min(st.minRms, rms);
@@ -412,14 +445,16 @@ function tick() {
   if (kk !== st.key) { st.key = kk; st.since = now; return; }
   if (now - st.since >= S.deb && (st.armed || kk !== st.emittedKey)) {
     st.emittedKey = kk; st.armed = false; st.minRms = rms;
-    emit(note);
+    emit(note, rms, clar);
   }
 }
-function emit(rawMidi) {
+function addLog(txt) {
+  logLines.unshift(`${new Date().toLocaleTimeString()}  ${txt}`); logLines.length = Math.min(logLines.length, 40);
+  if ($('diag').classList.contains('show')) $('log').innerHTML = logLines.map(l => `<div>${l}</div>`).join('');
+}
+function emit(rawMidi, rms = 0, clar = 0) {
   const midi = rawMidi + S.octOff;               // piano zní níž → posun do napsané oktávy
-  const view = Math.min(HIGH, Math.max(LOW, midi));
-  logLines.unshift(`${new Date().toLocaleTimeString()}  ${noteName(rawMidi)}${S.octOff ? ' → ' + noteName(midi) : ''}`); logLines.length = Math.min(logLines.length, 30);
-  $('log').innerHTML = logLines.map(l => `<div>${l}</div>`).join('');
+  addLog(`✓ ${noteName(rawMidi)}${S.octOff ? ' → ' + noteName(midi) : ''} · úroveň ${rms.toFixed(3)} · jistota ${(clar * 100).toFixed(0)} %`);
   $('heard').textContent = 'Slyším: ' + noteName(midi);
   onNote({midi: S.ignOct ? midi : midi, exact: !S.ignOct});
 }
@@ -443,8 +478,13 @@ function bindSetting(id, key, fmt = v => v, isCheck = false) {
   show();
   el.addEventListener('input', () => { S[key] = isCheck ? el.checked : (id === 'octOff' ? +el.value : +el.value); saveS(); show(); });
 }
+bindSetting('gain', 'gain', v => v + '×'); $('gain').addEventListener('input', applyGain);
 bindSetting('sens', 'sens', v => v); bindSetting('tol', 'tol'); bindSetting('deb', 'deb'); bindSetting('clar', 'clar');
 bindSetting('ignOct', 'ignOct', v => v, true); bindSetting('octOff', 'octOff');
+function showLid() { $('lidOpen').classList.toggle('sel', !S.lid); $('lidClosed').classList.toggle('sel', S.lid); applyGain(); }
+$('lidOpen').onclick = () => { S.lid = false; saveS(); showLid(); };
+$('lidClosed').onclick = () => { S.lid = true; saveS(); showLid(); };
+showLid();
 $('diagBtn').onclick = () => $('diag').classList.toggle('show');
 $('diagClose').onclick = () => $('diag').classList.remove('show');
 
@@ -541,7 +581,7 @@ $('saveSong').onclick = async () => {
 
 /* ============ Ovládání ============ */
 $('songSel').onchange = e => selectSong(e.target.value);
-$('micBtn').onclick = toggleMic;
+$('micBtn').onclick = async () => { await toggleMic(); if (micOn && !playing && !previewing) { startPlay(); $('startBtn').textContent = '↻ Znovu od začátku'; } };
 $('startBtn').onclick = () => { ensureAudio(); resumeCtx(); startPlay(); $('startBtn').textContent = '↻ Znovu od začátku'; getWake(); };
 $('previewBtn').onclick = togglePreview;
 $('modeNum').onclick = () => setMode('num'); $('modeCol').onclick = () => setMode('col');
